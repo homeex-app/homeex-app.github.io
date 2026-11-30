@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
+<script defer crossorigin="anonymous" integrity="sha384-Yv5O+t3uE3hunW8uyrbpPW3iw6/5/Y7HitWJBLgqfMoA36NogMmy+8wWZMpn3HWc" src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
 <style>body{padding-bottom:0}
 .app-booting{display:none}
 #bootLoader{text-align:center;padding:70px 20px;color:#98a2b3;font-size:14px}
@@ -225,7 +225,7 @@ body.direct-mode #protocolsTabBtn,body.direct-mode .pro-btn,body.direct-mode #fo
 <div id="bootLoader">Loading…</div>
 <main id="appMain" class="app-booting">
 <section id="exerciseTab">
-<div class="direct-only patient-hero" dir="rtl"><div id="shareBrand"></div><b id="patientHeroTitle">💪 برنامج التمارين بتاعك</b><div id="patientDisc" class="patient-disc"></div></div>
+<div class="direct-only patient-hero" dir="rtl"><div id="shareBrand"></div><div id="patientNotice" class="notice error hidden" style="margin-bottom:10px"></div><b id="patientHeroTitle">💪 برنامج التمارين بتاعك</b><div id="patientDisc" class="patient-disc"></div></div>
 <div class="search-panel no-print">
 <div class="search-row">
 <div class="search-field"><label for="exerciseSearch" data-i18n="searchLabel">Search · بحث</label><input id="exerciseSearch" placeholder="Exercise number or name · رقم أو اسم التمرين" data-i18n-ph="searchPh" autocomplete="off"></div>
@@ -394,7 +394,7 @@ function homeexStartHeaderSlider(urls,seconds){
 
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.1.0/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,signInAnonymously} from "https://www.gstatic.com/firebasejs/12.1.0/firebase-auth.js";
-import {getFirestore,collection,getDocs,addDoc,updateDoc,deleteDoc,doc,getDoc,setDoc,serverTimestamp,query,orderBy,Timestamp,increment,collectionGroup} from "https://www.gstatic.com/firebasejs/12.1.0/firebase-firestore.js";
+import {getFirestore,collection,getDocs,addDoc,updateDoc,deleteDoc,doc,getDoc,setDoc,serverTimestamp,query,orderBy,Timestamp,increment,collectionGroup,writeBatch} from "https://www.gstatic.com/firebasejs/12.1.0/firebase-firestore.js";
 
 const firebaseConfig={
 apiKey:"AIzaSyDIDA8-KmZ9Pi5JHYjb8E2kgFQNF1_Zy70",
@@ -421,11 +421,14 @@ let searchText="";
 let exercises=[],selectedIds=new Set(),activeRegions=new Set(),currentUser=null,isAdmin=false,searchNumbers=null,adminCheckError="",adminRawRole=null;
 let patientMediaLink=window.location.href.split("#")[0];
 let exVersion=0,IMG_MAP=null;
+// verKnown: the live version numbers were read on this open (false = offline / Firestore unreachable: use what is saved)
+let verKnown=false;
+function withTimeout(p,ms){return Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error("timeout")),ms))]);}
 /* ---------- Program language: patient link, PDF and WhatsApp text (exercise texts in lang/<code>.json) ---------- */
 const PROG_LANGS={ar:"العربية",en:"English",es:"Español",pt:"Português",fr:"Français",de:"Deutsch",tr:"Türkçe",hi:"हिन्दी",ur:"اردو",id:"Bahasa Indonesia",ms:"Bahasa Melayu"};
 const I18N={
-ar:{title:"💪 برنامج التمارين بتاعك",titleFor:"💪 برنامج التمارين لـ {n}",exercises:"التمارين",count:"{n} تمرين",video:"فيديو",dose:"الجرعة",wa:"برنامج التمارين",waFor:"برنامج التمارين لـ {n}",from:"من",open:"لمشاهدة الصور والفيديوهات افتح اللينك ده:",pdf:"Home Exercise Program",patient:"Patient",page:"Page",disc:"التمارين دي لا تغني عن متابعة أخصائي العلاج الطبيعي. لو حسيت بألم شديد وقّف التمرين وكلّم أخصائيك.",sets:"{s} مجموعات",reps:"{r} تكرار",sr:"{s} مجموعات × {r} تكرار",hold:"ثبات {h} ثانية",freq:"{f} مرة في اليوم"},
-en:{title:"💪 Your exercise program",titleFor:"💪 Exercise program for {n}",exercises:"Exercises",count:"{n} exercises",video:"Video",dose:"Dose",wa:"Exercise program",waFor:"Exercise program for {n}",from:"From",open:"To see the pictures and videos, open this link:",pdf:"Home Exercise Program",patient:"Patient",page:"Page",disc:"These exercises do not replace advice from your physiotherapist. If you feel sharp pain, stop the exercise and contact your therapist.",sets:"{s} sets",reps:"{r} reps",sr:"{s} sets × {r} reps",hold:"hold {h} s",freq:"{f}× a day"},
+ar:{missEx:"⚠️ {n} من تمارين البرنامج ماظهرتش. اتأكد من النت وحاول تاني، أو كلّم أخصائيك.",shareFail:"⚠️ بيانات البرنامج ماتحمّلتش كلها. اتأكد من النت وحاول تاني.",retry:"حاول تاني",title:"💪 برنامج التمارين بتاعك",titleFor:"💪 برنامج التمارين لـ {n}",exercises:"التمارين",count:"{n} تمرين",video:"فيديو",dose:"الجرعة",wa:"برنامج التمارين",waFor:"برنامج التمارين لـ {n}",from:"من",open:"لمشاهدة الصور والفيديوهات افتح اللينك ده:",pdf:"Home Exercise Program",patient:"Patient",page:"Page",disc:"التمارين دي لا تغني عن متابعة أخصائي العلاج الطبيعي. لو حسيت بألم شديد وقّف التمرين وكلّم أخصائيك.",sets:"{s} مجموعات",reps:"{r} تكرار",sr:"{s} مجموعات × {r} تكرار",hold:"ثبات {h} ثانية",freq:"{f} مرة في اليوم"},
+en:{missEx:"⚠️ {n} exercise(s) of this program could not be shown. Check your connection and try again, or contact your therapist.",shareFail:"⚠️ The program did not load completely. Check your connection and try again.",retry:"Try again",title:"💪 Your exercise program",titleFor:"💪 Exercise program for {n}",exercises:"Exercises",count:"{n} exercises",video:"Video",dose:"Dose",wa:"Exercise program",waFor:"Exercise program for {n}",from:"From",open:"To see the pictures and videos, open this link:",pdf:"Home Exercise Program",patient:"Patient",page:"Page",disc:"These exercises do not replace advice from your physiotherapist. If you feel sharp pain, stop the exercise and contact your therapist.",sets:"{s} sets",reps:"{r} reps",sr:"{s} sets × {r} reps",hold:"hold {h} s",freq:"{f}× a day"},
 es:{title:"💪 Tu programa de ejercicios",titleFor:"💪 Programa de ejercicios para {n}",exercises:"Ejercicios",count:"{n} ejercicios",video:"Vídeo",dose:"Dosis",wa:"Programa de ejercicios",waFor:"Programa de ejercicios para {n}",from:"De",open:"Para ver las imágenes y los vídeos, abre este enlace:",pdf:"Programa de ejercicios en casa",patient:"Paciente",page:"Página",disc:"Estos ejercicios no sustituyen el consejo de tu fisioterapeuta. Si sientes un dolor intenso, detén el ejercicio y contacta con tu fisioterapeuta.",sets:"{s} series",reps:"{r} repeticiones",sr:"{s} series × {r} repeticiones",hold:"mantener {h} s",freq:"{f} veces al día"},
 pt:{title:"💪 Seu programa de exercícios",titleFor:"💪 Programa de exercícios para {n}",exercises:"Exercícios",count:"{n} exercícios",video:"Vídeo",dose:"Dose",wa:"Programa de exercícios",waFor:"Programa de exercícios para {n}",from:"De",open:"Para ver as imagens e os vídeos, abra este link:",pdf:"Programa de exercícios em casa",patient:"Paciente",page:"Página",disc:"Estes exercícios não substituem a orientação do seu fisioterapeuta. Se sentir dor forte, pare o exercício e fale com seu fisioterapeuta.",sets:"{s} séries",reps:"{r} repetições",sr:"{s} séries × {r} repetições",hold:"segurar {h} s",freq:"{f} vezes ao dia"},
 fr:{title:"💪 Votre programme d’exercices",titleFor:"💪 Programme d’exercices pour {n}",exercises:"Exercices",count:"{n} exercices",video:"Vidéo",dose:"Dosage",wa:"Programme d’exercices",waFor:"Programme d’exercices pour {n}",from:"De la part de",open:"Pour voir les images et les vidéos, ouvrez ce lien :",pdf:"Programme d’exercices à domicile",patient:"Patient",page:"Page",disc:"Ces exercices ne remplacent pas l’avis de votre kinésithérapeute. En cas de douleur vive, arrêtez l’exercice et contactez votre kinésithérapeute.",sets:"{s} séries",reps:"{r} répétitions",sr:"{s} séries × {r} répétitions",hold:"maintenir {h} s",freq:"{f} fois par jour"},
@@ -579,13 +582,14 @@ function renderExercises(){
 const list=filteredExercises();
 {const dm=document.body.classList.contains("direct-mode"),n=list.length,found=searchNumbers||searchText;$("exerciseSummary").textContent=dm&&viewLang?T(viewLang,"count",{n}):uiLang!=="ar"&&U("countAvail")?U(found?"countMatch":"countAvail",{n}):found?`${n} matching exercise${n===1?"":"s"}${searchNumbers?" • sorted by number":""}`:`${n} exercise${n===1?"":"s"} available`;}
 if(!list.length){$("exerciseGrid").innerHTML=`<div class="empty">${(searchNumbers||searchText)?escapeHtml(UX("noMatch","No exercises match your search.")):escapeHtml(UX("noRegion","No exercises found for the selected body region."))}</div>`;return;}
+const dmode=document.body.classList.contains("direct-mode");
 $("exerciseGrid").innerHTML=list.map(e0=>{
 const SL=showLang(),e=SL?trEx(e0,SL):e0,VL=viewLang||"ar";
 const imgs=imageList(e),idx=Math.min(galleryIndex.get(e.id)||0,Math.max(imgs.length-1,0));galleryIndex.set(e.id,idx);
 const selected=selectedIds.has(e.id),src=imgs[idx]||PLACEHOLDER_IMG,count=imgs.length;
-return `<article class="exercise-card ${selected?"selected":""}">
+return `<article class="exercise-card ${selected?"selected":""}" data-card="${escapeHtml(e.id)}">
 <div class="gallery">
-<img class="exercise-image" src="${escapeHtml(src)}" alt="${escapeHtml(e.name)}" onerror="this.onerror=null;this.src=window.PLACEHOLDER_IMG">
+<img class="exercise-image" data-src="${escapeHtml(src)}" src="${escapeHtml(src)}"${dmode?"":' loading="lazy"'} decoding="async" alt="${escapeHtml(e.name)}">
 ${count>1?`<button class="gallery-arrow left" data-prev="${escapeHtml(e.id)}" aria-label="Previous image">‹</button><button class="gallery-arrow right" data-next="${escapeHtml(e.id)}" aria-label="Next image">›</button>`:""}
 ${count?`<div class="image-counter">${idx+1} / ${count}</div>`:""}
 </div>
@@ -596,13 +600,42 @@ ${shareInfo&&shareInfo.dose&&shareInfo.dose[String(exerciseNumber(e))]?`<div cla
 <div class="card-actions"><label class="check"><input type="checkbox" data-check="${escapeHtml(e.id)}" ${selected?"checked":""}> ${escapeHtml(UX("select","Select"))}</label>${safeUrl(e.video)?`<a class="video-btn" href="${escapeHtml(safeUrl(e.video))}" target="_blank" rel="noopener">${escapeHtml(SL?T(SL,"video"):"Video")}</a>`:""}</div>
 </div></article>`;
 }).join("");
-document.querySelectorAll("[data-check]").forEach(input=>input.onchange=()=>{let id=input.dataset.check;input.checked?selectedIds.add(id):selectedIds.delete(id);renderExercises();renderSend();});
+document.querySelectorAll("[data-check]").forEach(input=>input.onchange=()=>{let id=input.dataset.check;input.checked?selectedIds.add(id):selectedIds.delete(id);const card=input.closest(".exercise-card");if(card)card.classList.toggle("selected",input.checked);renderSend();});
 document.querySelectorAll("[data-prev]").forEach(b=>b.onclick=()=>changeGallery(b.dataset.prev,-1));
 document.querySelectorAll("[data-next]").forEach(b=>b.onclick=()=>changeGallery(b.dataset.next,1));
 }
 function changeGallery(id,delta){
 const e=exercises.find(x=>x.id===id),imgs=imageList(e);if(!imgs.length)return;
-let idx=galleryIndex.get(id)||0;idx=(idx+delta+imgs.length)%imgs.length;galleryIndex.set(id,idx);renderExercises();
+let idx=galleryIndex.get(id)||0;idx=(idx+delta+imgs.length)%imgs.length;galleryIndex.set(id,idx);
+// Change only this card's picture (no redraw of the whole list)
+const card=[...document.querySelectorAll(".exercise-card")].find(c=>c.dataset.card===id);if(!card)return;
+const im=card.querySelector(".exercise-image"),cnt=card.querySelector(".image-counter");
+if(im){delete im.dataset.tries;delete im.dataset.failed;im.removeAttribute("loading");im.dataset.src=imgs[idx];im.src=imgs[idx];}
+if(cnt)cnt.textContent=`${idx+1} / ${imgs.length}`;
+}
+/* ---------- Pictures: a picture that fails is tried again (then from Google Drive); all pictures load in the background ---------- */
+function imgAlt(src){const m=String(src||"").match(/(?:^|\/)img\/([\w-]+)\.webp/);return m?`https://drive.google.com/thumbnail?id=${m[1]}&sz=w1600`:"";}
+function imgRetryUrl(src,n){const alt=imgAlt(src);const u=n>=2&&alt?alt:src;return/^data:/.test(u)?u:u+(u.includes("?")?"&":"?")+"r="+n;}
+document.addEventListener("error",ev=>{
+const im=ev.target;if(!im||!im.classList||!im.classList.contains("exercise-image"))return;
+const src=im.dataset.src||"",n=(Number(im.dataset.tries)||0)+1;
+if(!src||/^data:/.test(src)||/^data:/.test(im.getAttribute("src")||""))return;
+im.dataset.tries=n;
+if(n>3){im.dataset.failed="1";im.src=PLACEHOLDER_IMG;return;}
+setTimeout(()=>{if(im.isConnected&&im.dataset.src===src)im.src=imgRetryUrl(src,n);},n*1200);
+},true);
+window.addEventListener("online",()=>{document.querySelectorAll(".exercise-image[data-failed]").forEach(im=>{delete im.dataset.failed;delete im.dataset.tries;im.src=im.dataset.src;});preloadImages();});
+// After the list is on screen: download every picture once, so they are all there while scrolling and without internet
+const imgDone=new Set();let preloading=false;
+async function preloadImages(){
+if(preloading||!exercises.length)return;preloading=true;
+try{
+const list=directExerciseNumbers?exercises.filter(e=>directExerciseNumbers.includes(exerciseNumber(e))):exercises;
+const urls=[...new Set(list.flatMap(imageList))].filter(u=>!/^data:/.test(u)&&!imgDone.has(u));
+let i=0;
+const one=u=>new Promise(r=>{const im=new Image();im.onload=()=>{imgDone.add(u);r();};im.onerror=()=>r();im.src=u;setTimeout(r,20000);});
+await Promise.all([0,1,2,3].map(async()=>{while(i<urls.length)await one(urls[i++]);}));
+}finally{preloading=false;}
 }
 function renderSend(){
 $("selectedCount").textContent=`(${selectedIds.size})`;
@@ -668,8 +701,8 @@ return Math.max(0,Number(LIMITS.web)||0);
 function todayKey(){const d=new Date();return`${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;}
 function readSends(){try{const s=JSON.parse(lsGet(SENDS_KEY)||"null");if(s&&s.d===todayKey()&&Array.isArray(s.k))return s;}catch(e){}return{d:todayKey(),k:[]};}
 function programKey(list,patient){return list.map(e=>exerciseNumber(e)).join(",")+"|"+String(patient||"").trim().toLowerCase();}
-// true = allowed (and counted); false = blocked with a message
-function useSend(list,patient){
+// true = allowed; false = blocked with a message. The send is counted (countSend) only after it really worked.
+function canSend(list,patient){
 const lim=sendLimit();if(!lim)return true;
 const s=readSends(),key=programKey(list,patient);
 if(s.k.includes(key))return true;
@@ -679,7 +712,12 @@ const msg=UX("gx_limitMsg",`وصلت للحد المجاني النهارده ($
 if(canBuy){if(confirm(msg+"\n\n"+UX("gx_limitAsk","تشوف Pro دلوقتي؟")))openPro();}else alert(msg);
 return false;
 }
-s.k.push(key);lsSet(SENDS_KEY,JSON.stringify(s));renderSendsLeft();return true;
+return true;
+}
+function countSend(list,patient){
+if(!sendLimit())return;
+const s=readSends(),key=programKey(list,patient);if(s.k.includes(key))return;
+s.k.push(key);lsSet(SENDS_KEY,JSON.stringify(s));renderSendsLeft();
 }
 function renderSendsLeft(){const sl=$("sendsLeft");if(!sl)return;const t=sendsLeftText();sl.textContent=t;sl.classList.toggle("hidden",!t);}
 function sendsLeftText(){const lim=sendLimit();if(!lim)return"";const left=Math.max(0,lim-readSends().k.length);return UX("gx_left",`باقي ${left} من ${lim} برامج مجانية النهارده`,{l:left,n:lim});}
@@ -1002,21 +1040,22 @@ if(d.deviceUid&&d.deviceUid!==uid)return{status:"other",expiresAt:exp};
 if(exp<=Date.now())return{status:"expired",expiresAt:exp};
 return{status:"active",expiresAt:exp,name:d.name,clinic:d.clinicId?{id:d.clinicId,name:d.clinicName||"",phone:d.clinicPhone||"",logo:d.clinicLogo||""}:null};
 }
+function cachedPro(){try{const c=JSON.parse(lsGet("homeex_pro_cache")||"null");if(c&&c.code===lsGet(PRO_KEY)&&Date.now()-c.at<3*864e5&&c.info&&c.info.expiresAt>Date.now())return c.info;}catch(x){}return null;}
 async function refreshPro(){
-proActive=false;proInfo=null;
+let on=false,info=null;
 const code=lsGet(PRO_KEY);
 if(!IN_APP&&subsOn()&&code){
 try{
-const user=await ensureDeviceUser();
-const snap=await getDoc(doc(db,"codes",code));
-proInfo=snap.exists()?codeState(snap.data(),user.uid):{status:"missing"};
+const user=await withTimeout(ensureDeviceUser(),8000);
+const snap=await withTimeout(getDoc(doc(db,"codes",code)),8000);
+info=snap.exists()?codeState(snap.data(),user.uid):{status:"missing"};
 // A code must be bound to this device to count; an unbound one needs Activate again.
-if(snap.exists()&&!snap.data().deviceUid)proInfo={status:"missing"};
-proActive=proInfo.status==="active";
-if(proActive)lsSet("homeex_pro_cache",JSON.stringify({code,at:Date.now(),info:proInfo}));else lsSet("homeex_pro_cache",null);
-}catch(e){console.warn("Pro check failed:",e);proInfo={status:"error"};
-try{const c=JSON.parse(lsGet("homeex_pro_cache")||"null");if(c&&c.code===code&&Date.now()-c.at<3*864e5&&c.info&&c.info.expiresAt>Date.now()){proInfo=c.info;proActive=true;}}catch(x){}}
+if(snap.exists()&&!snap.data().deviceUid)info={status:"missing"};
+on=info.status==="active";
+if(on)lsSet("homeex_pro_cache",JSON.stringify({code,at:Date.now(),info}));else lsSet("homeex_pro_cache",null);
+}catch(e){console.warn("Pro check failed:",e);info={status:"error"};const c=cachedPro();if(c){info=c;on=true;}}
 }
+proActive=on;proInfo=info;
 applyFeatures();
 loadProExtras();
 }
@@ -1352,15 +1391,42 @@ async function loadShare(){
 const sp=getShareParams();if(!sp)return;
 document.body.classList.add("direct-mode");
 try{
-const snap=await getDoc(doc(db,"shares",sp.id));
-if(!snap.exists()){directExerciseNumbers=[];return;}
+const snap=await withTimeout(getDoc(doc(db,"shares",sp.id)),10000);
+if(!snap.exists()){shareFailed();return;}
 const d=snap.data();shareInfo={...d,patient:sp.name};
 sharedCopies=(d.priv||[]).map(x=>({...x,id:"share-"+x.n,number:x.n,shared:true}));
 directExerciseNumbers=[...new Set([...(d.nums||[]),...sharedCopies.map(x=>x.n)])];
 renderShareBrand();
 const lid=d.brand&&d.brand.logoId;
 if(lid&&!d.brand.logo&&/^[a-f0-9]{32}$/.test(lid)){try{const ls=await getDoc(doc(db,"logos",lid));if(ls.exists()){shareInfo.brand={...shareInfo.brand,logo:String(ls.data().img||"")};renderShareBrand();}}catch(e){console.warn("Logo load:",e);}}
-}catch(e){console.warn("Share load:",e);directExerciseNumbers=[];}
+}catch(e){console.warn("Share load:",e);shareFailed();}
+}
+// The saved part of the link could not be read: the numbers and dosage written in the link itself are still shown.
+function shareFailed(){
+if(!directExerciseNumbers)directExerciseNumbers=[];
+renderShareBrand();patientNotice("shareFail");
+}
+function patientNotice(key,vars){
+const b=$("patientNotice");if(!b)return;const VL=viewLang||"ar";
+b.innerHTML=`${escapeHtml(T(VL,key,vars))} <button class="btn btn-outline" type="button">${escapeHtml(T(VL,"retry"))}</button>`;
+b.classList.remove("hidden");b.querySelector("button").onclick=()=>window.location.reload();
+}
+// Dosage inside the link: &d=3x10x5x2,… (sets x reps x hold x times a day), in the same order as the numbers
+const DOSE_KEYS=["sets","reps","hold","freq"],DOSE_OK=/^[\d.\-]{0,8}$/;
+function cleanDose(d){const o={};DOSE_KEYS.forEach(k=>o[k]=String((d||{})[k]||"").trim().replace(/[–—]/g,"-"));return o;}
+function encodeDose(list){
+const rows=list.map(e=>cleanDose(dosage.get(e.id)));
+if(!rows.some(o=>DOSE_KEYS.some(k=>o[k])))return"";
+if(!rows.every(o=>DOSE_KEYS.every(k=>DOSE_OK.test(o[k]))))return null; // not plain numbers: saved with the link instead
+return rows.map(o=>DOSE_KEYS.map(k=>o[k]).join("x")).join(",");
+}
+function readLinkDose(nums){
+try{
+const h=new URLSearchParams(window.location.hash.replace(/^#/,"")),d=h.get("d"),n=(h.get("n")||"").slice(0,80);
+const dose={};
+if(d)d.split(",").forEach((x,i)=>{const p=x.split("x");if(p.length!==4||!p.every(v=>DOSE_OK.test(v))||!nums[i])return;const o={};DOSE_KEYS.forEach((k,j)=>{if(p[j])o[k]=p[j];});if(Object.keys(o).length)dose[String(nums[i])]=o;});
+return Object.keys(dose).length||n?{dose,brand:{},patient:n}:null;
+}catch(e){return null;}
 }
 function renderShareBrand(){
 const box=$("shareBrand");if(!box||!shareInfo)return;
@@ -1384,9 +1450,9 @@ return [...new Set(nums)];
 }catch(e){return null;}
 }
 function readExCache(){try{const c=JSON.parse(lsGet(EX_CACHE_KEY)||"null");return c&&Array.isArray(c.list)?c:null;}catch(e){return null;}}
-function writeExCache(list){
+function writeExCache(list,v=exVersion){
 const clean=list.map(e=>{const x={...e};delete x.updatedAt;delete x.createdAt;return x;});
-lsSet(EX_CACHE_KEY,JSON.stringify({v:exVersion,at:Date.now(),list:clean}));
+lsSet(EX_CACHE_KEY,JSON.stringify({v,at:Date.now(),list:clean}));
 }
 function exCacheFresh(c){
 if(!c||!c.list.length)return false;
@@ -1395,36 +1461,49 @@ if(age>7*864e5)return false;
 // With a version number: valid until the admin changes an exercise. Without one: 6 hours.
 return exVersion?c.v===exVersion:age<6*36e5;
 }
+let quickV=null; // version already drawn by quickStart (nothing to redraw when it is still the live one)
+function drawAll(skipGrid){
+if(sharedCopies.length)exercises=exercises.filter(e=>!e.shared).concat(sharedCopies);
+exercises=sortedExercises(exercises);renderRegions();if(!skipGrid)renderExercises();renderSend();renderTemplates();
+if(document.body.classList.contains("direct-mode")&&directExerciseNumbers&&directExerciseNumbers.length){
+const have=new Set(exercises.map(exerciseNumber)),miss=directExerciseNumbers.filter(n=>!have.has(n)).length;
+if(miss)patientNotice("missEx",{n:miss});
+}
+setTimeout(preloadImages,600);
+}
+// Visitors never read the exercises collection: data/exercises.json (GitHub), or the single doc settings/exlist
+// when that file is behind, or the older file / device copy when Firestore is unreachable.
+async function fetchExerciseList(){
+let file=null;
+try{const r=await fetch(`./data/exercises.json?v=${exVersion||"0"}`);if(r.ok){const j=await r.json();if(j&&Array.isArray(j.list)&&j.list.length)file={v:Number(j.v||0),list:j.list};}}catch(e){console.warn("Exercises file:",e);}
+if(file&&(!verKnown||file.v===Number(exVersion||0)))return file;
+try{const s=await withTimeout(getDoc(doc(db,"settings","exlist")),8000);if(s.exists()){const list=JSON.parse(s.data().json);if(Array.isArray(list)&&list.length)return{v:Number(s.data().v||0),list};}}catch(e){console.warn("Exercises doc:",e);}
+return file;
+}
 async function loadExercises(force=false){
 const cached=readExCache();
-if(!force&&!isAdmin&&exCacheFresh(cached)){
+const covers=l=>!directExerciseNumbers||directExerciseNumbers.every(n=>n>=1000||l.some(e=>exerciseNumber(e)===n));
+if(!force&&!isAdmin&&cached&&cached.list.length&&(verKnown?exCacheFresh(cached):true)&&covers(cached.list)){
 exercises=cached.list.map(e=>({...e}));
-if(sharedCopies.length)exercises=exercises.concat(sharedCopies);exercises=sortedExercises(exercises);renderRegions();renderExercises();renderSend();renderTemplates();
+drawAll(quickV!==null&&quickV===cached.v);
 loadProExtras();
 return;
 }
 const loadingTimer=setTimeout(()=>{
 if(!exercises.length)$("exerciseSummary").textContent="تعذر تحميل التمارين. أعد تحميل الصفحة وتأكد من اتصال الإنترنت.";
 },10000);
+let got=null;
 try{
-// First the exercises file on GitHub (free); used only when it matches the live exercises version.
-let fromFile=null;
-if(!force&&!isAdmin){try{const r=await fetch(`./data/exercises.json?v=${exVersion||"0"}`);if(r.ok){const j=await r.json();if(j&&Array.isArray(j.list)&&j.list.length&&Number(j.v||0)===Number(exVersion||0))fromFile=j.list;}}catch(e){console.warn("Exercises file:",e);}}
-if(fromFile){exercises=fromFile.map(e=>({...e}));}
-else{
-const snap=await getDocs(query(collection(db,"exercises"),orderBy("number","asc")));
-exercises=snap.docs.map(d=>({id:d.id,...d.data()}));
-}
-if(!exercises.length)exercises=[];
-if(exercises.length)writeExCache(exercises);
-}catch(err){
-console.warn("Firestore load:",err);
-try{
-const snap=await getDocs(collection(db,"exercises"));
-exercises=snap.docs.map(d=>({id:d.id,...d.data()}));
-}catch(e){exercises=cached?cached.list.map(x=>({...x})):[];if(!exercises.length)$("exerciseSummary").textContent="Could not load exercises from Firestore.";console.error("Firestore exercises load failed:",e);}
-}
-clearTimeout(loadingTimer);if(sharedCopies.length)exercises=exercises.concat(sharedCopies);exercises=sortedExercises(exercises);renderRegions();renderExercises();renderSend();renderTemplates();if(isAdmin)renderAdmin();
+if(isAdmin){const snap=await getDocs(query(collection(db,"exercises"),orderBy("number","asc")));got={v:exVersion,list:snap.docs.map(d=>({id:d.id,...d.data()}))};}
+else got=await fetchExerciseList();
+}catch(err){console.warn("Exercises load:",err);}
+// An older list must never replace a newer one already on this device
+if(got&&got.list.length&&!(!isAdmin&&cached&&cached.list.length&&Number(cached.v||0)>got.v&&covers(cached.list))){exercises=got.list.map(e=>({...e}));writeExCache(got.list,got.v);}
+else exercises=cached?cached.list.map(x=>({...x})):[];
+clearTimeout(loadingTimer);
+if(!exercises.length){$("exerciseSummary").textContent="تعذر تحميل التمارين. اتأكد من النت. · Could not load the exercises.";if(directExerciseNumbers)patientNotice("shareFail");}
+else drawAll(false);
+if(isAdmin)renderAdmin();
 loadProExtras();
 }
 async function checkAdmin(user){
@@ -1494,14 +1573,19 @@ async function ensureSettingsVer(){if(!isAdmin)return;try{const snap=await getDo
 async function loadSettings(){
 let d=null,copy=readSettingsCopy();
 try{
-const vs=await getDoc(doc(db,"settings","ver"));
-settingsVer=vs.exists()?vs.data():null;
+const vs=await withTimeout(getDoc(doc(db,"settings","ver")),5000);
+settingsVer=vs.exists()?vs.data():null;verKnown=true;
 const sv=Number(settingsVer?.s)||0;
 if(sv&&copy&&Number(copy.s)===sv)d=copy.d;
 if(!d&&sv){try{const r=await fetch(`./data/settings.json?s=${sv}`);if(r.ok){const j=await r.json();if(j&&j.d&&Number(j.s)===sv)d=j.d;}}catch(e){console.warn("Settings file:",e);}}
-if(!d){const snap=await getDoc(doc(db,"settings","main"));if(snap.exists())d=snap.data();}
+if(!d){const snap=await withTimeout(getDoc(doc(db,"settings","main")),8000);if(snap.exists())d=snap.data();}
 if(d){try{lsSet(SETTINGS_V_KEY,JSON.stringify({s:sv,d}));}catch(e){}}
-}catch(e){console.warn("Settings load failed, using the saved copy:",e);d=copy?copy.d:null;}
+}catch(e){console.warn("Settings load failed, using the saved copy:",e);if(!d)d=copy?copy.d:null;}
+// New device while Firestore is unreachable: the copy on GitHub
+if(!d){try{const r=await fetch("./data/settings.json");if(r.ok){const j=await r.json();if(j&&j.d)d=j.d;}}catch(e){console.warn("Settings file:",e);}}
+await applySettings(d);
+}
+async function applySettings(d){
 try{
 if(d){
 exVersion=Number(settingsVer?.ex)||Number(d.exVersion)||0;
@@ -1522,6 +1606,21 @@ REVIEW_HASH=typeof d.reviewHash==="string"&&/^[a-f0-9]{64}$/.test(d.reviewHash)?
 gpRead();
 await imgMapReady;
 renderHero();renderAd();
+}
+// Opens at once with what is saved on the device; loadSettings/loadExercises then check for anything newer.
+async function quickStart(){
+if(getShareParams())return;
+const copy=readSettingsCopy(),c=readExCache();
+if(!copy||!c||!c.list.length)return;
+if(directExerciseNumbers&&!directExerciseNumbers.every(n=>c.list.some(e=>exerciseNumber(e)===n)))return;
+try{
+await applySettings(copy.d);
+const p=!IN_APP&&subsOn()&&lsGet(PRO_KEY)?cachedPro():null;if(p){proActive=true;proInfo=p;}
+await loadLangs(document.body.classList.contains("direct-mode")?viewLang:(uiLang!=="ar"?uiLang:""));
+if(exercises.length)return;
+renderShareBrand();applyViewLang();applyUiLang(false);
+exercises=c.list.map(e=>({...e}));quickV=c.v;drawAll(false);applyFeatures();revealApp();
+}catch(e){console.warn("Quick start:",e);}
 }
 function settingLines(values){return (values||[]).join("\n");}
 function parseLines(value){return String(value||"").split(/\r?\n/).map(s=>s.trim()).filter(Boolean);}
@@ -1601,8 +1700,12 @@ $("saveProPageBtn").onclick=saveProPage;$("previewProPageBtn").onclick=openPro;
 renderCodes();loadCodes();loadAdminRequests();initSubProto();
 document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>openExerciseModal(b.dataset.edit));document.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>deleteExercise(b.dataset.delete));
 }
+// A number that was ever used is never given again: old patient links and protocols point to exercises by number.
+// settings/main keeps the highest number ever used (exMax, and exPrivMax for private exercises).
+async function usedMax(){const s=await getDoc(doc(db,"settings","main")),d=s.exists()?s.data():{};return{ex:Number(d.exMax)||0,priv:Number(d.exPrivMax)||0};}
 async function nextExerciseNumber(){
-const nums=exercises.filter(e=>!e.private).map(exerciseNumber).filter(n=>Number.isFinite(n)&&n<999999);return nums.length?Math.max(...nums)+1:1;
+const nums=exercises.filter(e=>!e.private).map(exerciseNumber).filter(n=>Number.isFinite(n)&&n<999999);
+const n=Math.max(0,(await usedMax()).ex,...nums)+1;if(n===1000)throw new Error("Numbers 1000+ are kept for private exercises.");return n;
 }
 function addImageInput(value=""){
 const wrap=document.createElement("div");
@@ -1660,7 +1763,7 @@ $("fOwner").value=e.private?e.code:"";
 populateRegionCheckboxes();
 $("fNumber").value="";
 const owner=preset&&preset.owner||"";$("fOwner").value=owner;
-(owner?Promise.resolve(nextPrivateNumber()):nextExerciseNumber()).then(n=>$("fNumber").value=n);
+(owner?nextPrivateNumber():nextExerciseNumber()).then(n=>$("fNumber").value=n).catch(e=>console.warn(e));
 if(preset){$("fName").value=preset.name||"";$("fDescription").value=preset.desc||"";$("fVideo").value=preset.video||"";}
 addImageInput(preset&&preset.image||"");
 }
@@ -1675,7 +1778,6 @@ return;
 const id=$("exerciseId").value.trim();
 const owner=$("fOwner").value,old=id?exercises.find(x=>x.id===id):null,oldOwner=old&&old.private?old.code:"";
 const sameNumber=id&&(oldOwner?1:0)===(owner?1:0);
-const number=sameNumber?Number($("fNumber").value):(owner?nextPrivateNumber():await nextExerciseNumber());
 const name=$("fName").value.trim();
 const description=$("fDescription").value.trim();
 const images=getImageInputs();
@@ -1696,8 +1798,15 @@ if(!images.length){
 $("formNotice").innerHTML=`<div class="notice error">Please add at least one exercise image.</div>`;
 return;
 }
-const payload={number,name,regions,description,images,video:$("fVideo").value.trim(),updatedAt:serverTimestamp()};
+const payload={name,regions,description,images,video:$("fVideo").value.trim(),updatedAt:serverTimestamp()};
 try{
+const number=sameNumber?Number($("fNumber").value):(owner?await nextPrivateNumber():await nextExerciseNumber());
+payload.number=number;
+if(!sameNumber){
+const keep={[owner?"exPrivMax":"exMax"]:number};
+if(old){const u=await usedMax();keep[old.private?"exPrivMax":"exMax"]=Math.max(exerciseNumber(old)<999999?exerciseNumber(old):0,u[old.private?"priv":"ex"]);}
+await setDoc(doc(db,"settings","main"),keep,{merge:true});
+}
 const target=owner?collection(db,"codes",owner,"privateExercises"):collection(db,"exercises");
 if(id&&oldOwner===owner){await updateDoc(old&&old._path?doc(db,old._path):doc(db,"exercises",id),payload);}
 else{payload.createdAt=serverTimestamp();await addDoc(target,payload);if(id)await deleteDoc(old&&old._path?doc(db,old._path):doc(db,"exercises",id));}
@@ -1711,13 +1820,47 @@ console.error(e);
 $("formNotice").innerHTML=`<div class="notice error">${escapeHtml(e.message)}</div>`;
 }
 }
+// Admin: after any change, the whole list goes into one doc (settings/exlist) with a new version, all in one step.
+// Visitors read that single doc until the GitHub file catches up.
+async function publishExercises(){
+const snap=await getDocs(collection(db,"exercises"));
+const list=sortedExercises(snap.docs.map(d=>{const x={id:d.id,...d.data()};delete x.createdAt;delete x.updatedAt;return x;}));
+if(!list.length)throw new Error("No exercises to publish");
+const json=JSON.stringify(list);
+if(new Blob([json]).size>950000)throw new Error("The exercise list is too big for one document");
+const v=Date.now(),used=await usedMax(),top=Math.max(used.ex,...list.map(exerciseNumber).filter(n=>n<999999));
+const privNums=exercises.filter(e=>e.private).map(exerciseNumber).filter(n=>n<999999);
+const b=writeBatch(db);
+b.set(doc(db,"settings","exlist"),{v,json});
+b.set(doc(db,"settings","main"),{exVersion:v,exMax:top,exPrivMax:Math.max(used.priv,0,...privNums)},{merge:true});
+b.set(doc(db,"settings","ver"),{ex:v},{merge:true});
+await b.commit();
+exVersion=v;if(settingsVer)settingsVer.ex=v;
+}
 async function bumpExVersion(){
-try{exVersion=Date.now();await setDoc(doc(db,"settings","main"),{exVersion},{merge:true});await setDoc(doc(db,"settings","ver"),{ex:exVersion},{merge:true});}catch(e){console.warn("exVersion:",e);}
+try{await publishExercises();}catch(e){console.error("Publish exercises:",e);alert("التعديل اتحفظ، بس لسه ماوصلش للمستخدمين:\n"+(e.message||e)+"\n\nاعمل تحديث للصفحة والأدمن هيحاول تاني لوحده.");}
+}
+// Runs when the admin opens the site: publishes the list if it is missing or a change was not published.
+async function ensureExList(){
+if(!isAdmin)return;
+try{
+const [l,v]=await Promise.all([getDoc(doc(db,"settings","exlist")),getDoc(doc(db,"settings","ver"))]);
+let behind=!l.exists()||Number(l.data().v||0)!==Number(v.exists()&&v.data().ex||0);
+if(!behind){
+const snap=await getDocs(collection(db,"exercises")),saved=new Map(JSON.parse(l.data().json).map(e=>[e.id,e]));
+behind=snap.size!==saved.size||snap.docs.some(d=>{const a=d.data(),b=saved.get(d.id);return!b||["number","name","description","video","region"].some(k=>String(a[k]??"")!==String(b[k]??""))||["images","regions"].some(k=>JSON.stringify(a[k]||[])!==JSON.stringify(b[k]||[]));});
+}
+if(behind){await publishExercises();console.info("Exercise list published");}
+}catch(e){console.warn("Exercise list doc:",e);}
 }
 async function deleteExercise(id){
-if(!isAdmin||!confirm("Delete this exercise?"))return;
-const ex=exercises.find(x=>x.id===id);
-try{await deleteDoc(ex&&ex._path?doc(db,ex._path):doc(db,"exercises",id));selectedIds.delete(id);if(!(ex&&ex._path))await bumpExVersion();await loadExercises(true);renderAdmin();}catch(e){alert(e.message);}
+const ex=exercises.find(x=>x.id===id);if(!isAdmin||!ex)return;
+const n=exerciseNumber(ex),used=ex._path?[]:TEMPLATES.filter(t=>t.items.some(i=>i.n===n)).map(t=>t.name);
+if(!confirm("Delete this exercise?"+(used.length?`\n\n⚠️ موجود في ${used.length} بروتوكول:\n${used.slice(0,6).join("\n")}`:"")+"\n\nلينكات المرضى القديمة مش هتعرضه."))return;
+try{
+if(n<999999){const u=await usedMax();await setDoc(doc(db,"settings","main"),ex._path?{exPrivMax:Math.max(u.priv,n)}:{exMax:Math.max(u.ex,n)},{merge:true});}
+await deleteDoc(ex._path?doc(db,ex._path):doc(db,"exercises",id));selectedIds.delete(id);if(!ex._path)await bumpExVersion();await loadExercises(true);renderAdmin();
+}catch(e){alert(e.message);}
 }
 async function login(){
 $("loginNotice").innerHTML="";
@@ -1732,7 +1875,7 @@ btn.textContent="Logging in...";
 try{
 const cred=await signInWithEmailAndPassword(auth,email,password);
 currentUser=cred.user;
-isAdmin=await checkAdmin(currentUser);if(isAdmin)ensureSettingsVer();
+isAdmin=await checkAdmin(currentUser);if(isAdmin)ensureSettingsVer().then(ensureExList);
 if(isAdmin){
 $("loginModal").classList.add("hidden");
 switchTab("adminTab");
@@ -1765,22 +1908,38 @@ async function whatsapp(){
 const patient=$("patientName").value.trim();
 const list=sortedExercises(exercises.filter(e=>selectedIds.has(e.id)));
 if(!list.length){alert("Select at least one exercise.");return;}
-if(!useSend(list,patient))return;
-const linkNumbers=list.map(e=>exerciseNumber(e)).join(",");
+if(!canSend(list,patient))return;
 const currentUrl=new URL(window.location.href);
 currentUrl.search="";
 currentUrl.hash="";
 const base=currentUrl.href.replace(/\/$/,"");
 const PLg=progLang,langQ=PLg!=="ar"?"&l="+PLg:"";
-let directLink=`${base}#ex=${encodeURIComponent(linkNumbers)}${langQ}`;
+const pub=list.filter(e=>!e.private),hasPriv=pub.length<list.length;
+const dose=featureOn("dosage")?encodeDose(pub):"";
+const anyDose=featureOn("dosage")&&list.some(e=>{const d=cleanDose(dosage.get(e.id));return DOSE_KEYS.some(k=>d[k]);});
+// Exercise numbers + dosage are written in the link itself, so the patient sees them even if Firebase is down.
+const parts=[];
+if(pub.length)parts.push("ex="+encodeURIComponent(pub.map(e=>exerciseNumber(e)).join(",")));
+if(dose)parts.push("d="+encodeURIComponent(dose));
+if(patient&&anyDose)parts.push("n="+encodeURIComponent(patient));
+let directLink=`${base}#${parts.join("&")}${langQ}`;
 const b={...(featureOn("branding")?getBrand():{})};
 if(proActive&&!b.name&&!b.clinic&&proInfo&&proInfo.name)b.name=proInfo.name;
 const hasBrand=!!(b.name||b.clinic||b.phone||b.logo);
-const win=window.open("about:blank","_blank");
+let win=window.open("about:blank","_blank");
 await loadLangs(PLg);
-if((proActive&&!!proCode())||hasBrand||list.some(e=>e.private)||(featureOn("dosage")&&list.some(e=>{const d=dosage.get(e.id)||{};return d.sets||d.reps||d.hold||d.freq;}))){
-try{const id=await createShare(list,b);directLink=`${base}#s=${id}${patient?"&n="+encodeURIComponent(patient):""}${langQ}`;}
-catch(e){console.warn("Share link:",e);}
+// Saved on Firebase only when needed: clinic details, private exercises, or dosage that is not plain numbers
+if(hasBrand||hasPriv||dose===null){
+try{
+const id=await withTimeout(createShare(list,b),15000);
+const p=parts.filter(x=>!x.startsWith("n="));
+directLink=`${base}#s=${id}${p.length?"&"+p.join("&"):""}${patient?"&n="+encodeURIComponent(patient):""}${langQ}`;
+}catch(e){
+console.warn("Share link:",e);
+if(win&&!win.closed)win.close();win=null;
+if(hasPriv||dose===null){alert(UX("sf_stop","⚠️ النت ضعيف ومقدرناش نحفظ البرنامج، فمش هيوصل للمريض كامل. ماتبعتش حاجة. جرّب تاني."));return;}
+if(!confirm(UX("sf_brand","⚠️ مقدرناش نحفظ بيانات عيادتك في اللينك (النت ضعيف). التمارين والجرعات هتوصل عادي. نبعت من غير بيانات العيادة في اللينك؟")))return;
+}
 }
 let text=`${patient?T(PLg,"waFor",{n:patient}):T(PLg,"wa")}\n`;
 if(b.clinic||b.name)text+=`${T(PLg,"from")} ${[b.clinic,b.name].filter(Boolean).join(" — ")}\n`;
@@ -1791,7 +1950,8 @@ const e=trEx(e0,PLg),dose=doseText(e0.id,PLg);
 text+=`${i+1} - ${e.name}\n${dose?`${T(PLg,"dose")}: ${dose}\n`:""}${e.description}\n\n`;
 });
 const url=`https://wa.me/?text=${encodeURIComponent(text)}`;
-if(win&&!win.closed)win.location.href=url;else window.open(url,"_blank");
+if(win&&!win.closed)win.location.href=url;else if(!window.open(url,"_blank"))window.location.href=url;
+countSend(list,patient);
 }
 function shrinkLogo(src){return new Promise(r=>{if(!src){r("");return;}const im=new Image();if(!/^data:/.test(src))im.crossOrigin="anonymous";
 im.onload=()=>{try{const max=160,k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));c.getContext("2d").drawImage(im,0,0,c.width,c.height);const png=c.toDataURL("image/png"),webp=c.toDataURL("image/webp",0.85);r(/^data:image\/webp/.test(webp)&&webp.length<png.length?webp:png);}catch(e){r(/^https?:/.test(src)?src:"");}};
@@ -1833,7 +1993,7 @@ const LOCAL_PROTO_KEY="homeex_my_protocols";
 function readLocalProtos(){try{const a=JSON.parse(lsGet(LOCAL_PROTO_KEY)||"[]");return Array.isArray(a)?a:[];}catch(e){return[];}}
 function writeLocalProtos(a){lsSet(LOCAL_PROTO_KEY,JSON.stringify(a));}
 function ownerLabel(code){const c=Array.isArray(codesCache)?codesCache.find(x=>x.id===code):null;return c&&c.name?c.name:(code||"");}
-function nextPrivateNumber(){const nums=exercises.filter(e=>e.private).map(exerciseNumber).filter(Number.isFinite);return Math.max(1000,...nums)+1;}
+async function nextPrivateNumber(){const nums=exercises.filter(e=>e.private).map(exerciseNumber).filter(n=>Number.isFinite(n)&&n<999999);return Math.max(1000,(await usedMax()).priv,...nums)+1;}
 function fillOwnerSelect(){
 const sel=$("fOwner");if(!sel)return;const cur=sel.value;
 const list=Array.isArray(codesCache)?codesCache.filter(c=>c.active!==false):[];
@@ -1976,7 +2136,7 @@ function pdfIsRtl(t){const m=String(t).match(/[A-Za-z؀-ۿ]/);return !!m&&/[؀-�
 function pdfLoadImg(src){return new Promise(r=>{if(!src){r(null);return;}const im=new Image();im.crossOrigin="anonymous";im.onload=()=>r(im);im.onerror=()=>r(null);im.src=src;setTimeout(()=>r(null),8000);});}
 async function makePdf(){
 const patient=$("patientName").value.trim(),list=sortedExercises(exercises.filter(e=>selectedIds.has(e.id)));if(!list.length){alert("Select at least one exercise.");return;}
-if(!useSend(list,patient))return;
+if(!canSend(list,patient))return;
 const btn=$("pdfBtn"),label=btn.textContent;btn.disabled=true;btn.textContent="Preparing PDF…";
 try{
 const PLg=progLang,LP=PLg==="ar"?"en":PLg;await loadLangs(PLg);
@@ -2033,7 +2193,7 @@ pages.forEach((c,i)=>{const x=c.getContext("2d");x.font=`20px ${FONT}`;x.fillSty
 const pdf=await html2pdf().set({margin:0,jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},html2canvas:{scale:1}}).from('<div style="width:10px;height:10px;background:#fff"></div>',"string").toPdf().get("pdf");
 pages.forEach((c,i)=>{if(i>0)pdf.addPage("a4","portrait");pdf.addImage(c.toDataURL("image/jpeg",0.92),"JPEG",0,0,210,297);});
 links.forEach(l=>{pdf.setPage(l.page);pdf.link(l.x,l.y,l.w,l.h,{url:l.url});});
-pdf.save(`home-exercise-program${patient?"-"+patient.replace(/\s+/g,"-"):""}.pdf`);
+countSend(list,patient);pdf.save(`home-exercise-program${patient?"-"+patient.replace(/\s+/g,"-"):""}.pdf`);
 }catch(err){console.error(err);alert("Could not create the PDF. Please try again.");}
 finally{btn.disabled=false;btn.textContent=label;}
 }
@@ -2076,7 +2236,7 @@ const loader=$("bootLoader");if(loader)loader.remove();
 onAuthStateChanged(auth,async user=>{
 currentUser=user;
 if(!user){isAdmin=false;applyFeatures();revealApp();return;}
-isAdmin=user.isAnonymous?false:await checkAdmin(user);if(isAdmin)ensureSettingsVer();
+isAdmin=user.isAnonymous?false:await checkAdmin(user);if(isAdmin)ensureSettingsVer().then(ensureExList);
 if(isAdmin && !directExerciseNumbers && !getShareParams()){
 $("loginModal").classList.add("hidden");
 switchTab("adminTab");
@@ -2092,12 +2252,13 @@ setTimeout(revealApp,3000);
 
 directExerciseNumbers=getDirectExerciseNumbers();
 if(directExerciseNumbers){
+shareInfo=readLinkDose(directExerciseNumbers);
 document.body.classList.add("direct-mode");
 switchTab("exerciseTab");
 }
 const progSel=$("progLang");if(progSel){progSel.value=progLang;progSel.onchange=()=>{progLang=progSel.value;lsSet("homeex_prog_lang",progLang);loadLangs(progLang);};}
 buildLangMenu();applyUiLang(false);
-loadSettings().then(async()=>{await loadShare();await loadLangs(document.body.classList.contains("direct-mode")?viewLang:(uiLang!=="ar"?uiLang:""));applyViewLang();applyUiLang(false);loadExercises();await refreshPro();if(subsOn()&&/^#pro$/i.test(window.location.hash))openPro();});homeexTrackVisit();
+quickStart().then(loadSettings).then(async()=>{await loadShare();renderShareBrand();await loadLangs(document.body.classList.contains("direct-mode")?viewLang:(uiLang!=="ar"?uiLang:""));applyViewLang();applyUiLang(false);loadExercises();await refreshPro();if(subsOn()&&/^#pro$/i.test(window.location.hash))openPro();});homeexTrackVisit();
 
 if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(e=>console.warn("Service worker registration failed",e)));}
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.__hxInstallPrompt=e;});

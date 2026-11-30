@@ -3,6 +3,7 @@ instead of reading every exercise from Firestore (saves the free Firestore quota
 
 The file carries the exercises version (settings/main.exVersion). The site uses the file
 only when its version matches the live one; otherwise it falls back to Firestore.
+Reads one document (settings/exlist) that the Admin page writes after every change.
 Runs every 15 minutes from .github/workflows/export-exercises.yml (does nothing when the
 version did not change), or by hand:
     python tools/export_exercises.py
@@ -11,6 +12,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -55,6 +57,17 @@ def plain(v):
     return None
 
 
+def published(key):
+    """The list the Admin page publishes in one document: (items, version)."""
+    try:
+        f = get_json(f"{BASE}/settings/exlist?key={key}")["fields"]
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 404):
+            return [], 0
+        raise
+    return json.loads(plain(f["json"])), int(plain(f["v"]))
+
+
 def main():
     key = api_key()
     settings = get_json(f"{BASE}/settings/main?key={key}&mask.fieldPaths=exVersion")
@@ -71,20 +84,11 @@ def main():
     if old and old.get("v") == version and version and not stale and "--force" not in sys.argv:
         print(f"up to date (version {version})")
         return
-    items, token = [], ""
-    while True:
-        url = f"{BASE}/exercises?key={key}&pageSize=300" + (f"&pageToken={token}" if token else "")
-        page = get_json(url)
-        for d in page.get("documents", []):
-            ex = {k: plain(x) for k, x in d.get("fields", {}).items() if k not in DROP}
-            ex["id"] = d["name"].rsplit("/", 1)[1]
-            items.append(ex)
-        token = page.get("nextPageToken", "")
-        if not token:
-            break
+    items, v = published(key)
     if not items:
-        print("no exercises read; keeping the old file")
-        sys.exit(1)
+        print("settings/exlist is missing; keeping the old file")
+        return
+    version = v
     items.sort(key=lambda e: (e.get("number") if isinstance(e.get("number"), (int, float)) else 10**9, e["id"]))
     if old and old.get("v") == version and old.get("list") == items and not stale:
         print(f"no change (version {version})")

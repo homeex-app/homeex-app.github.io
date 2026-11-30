@@ -56,19 +56,13 @@ def drive_id(url):
 
 def used_ids(key):
     base = f"https://firestore.googleapis.com/v1/projects/{PROJECT}/databases/(default)/documents"
-    ids = []
-    token = ""
-    while True:
-        q = {"pageSize": 300, "key": key}
-        if token:
-            q["pageToken"] = token
-        d = get_json(f"{base}/exercises?{urllib.parse.urlencode(q)}")
-        for doc in d.get("documents", []):
-            for url in strings(doc["fields"].get("images", {})):
-                ids.append(drive_id(url))
-        token = d.get("nextPageToken")
-        if not token:
-            break
+    try:
+        doc = get_json(f"{base}/settings/exlist?key={key}")
+        items = json.loads(doc["fields"]["json"]["stringValue"])
+    except Exception as e:
+        print(f"settings/exlist not read ({e}); using data/exercises.json")
+        items = json.loads((ROOT / "data" / "exercises.json").read_text(encoding="utf-8"))["list"]
+    ids = [drive_id(u) for x in items for u in x.get("images") or []]
     s = get_json(f"{base}/settings/main?key={key}")["fields"]
     for field in ("heroImages", "adImages"):
         for url in strings(s.get(field, {})):

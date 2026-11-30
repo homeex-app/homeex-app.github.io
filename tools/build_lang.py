@@ -23,21 +23,14 @@ SITE = "https://homeex-app.github.io/"
 
 def number_to_id():
     key = re.search(r'apiKey:"([^"]+)"', (ROOT / "index.html").read_text(encoding="utf-8")).group(1)
-    base = f"https://firestore.googleapis.com/v1/projects/{PROJECT}/databases/(default)/documents/exercises"
-    ids, token = {}, ""
-    while True:
-        q = {"pageSize": 300, "key": key, "mask.fieldPaths": "number"}
-        if token:
-            q["pageToken"] = token
-        req = urllib.request.Request(f"{base}?{urllib.parse.urlencode(q)}", headers={"Referer": SITE})
-        d = json.load(urllib.request.urlopen(req, timeout=30))
-        for doc in d.get("documents", []):
-            num = list(doc.get("fields", {}).get("number", {"x": ""}).values())[0]
-            if str(num).strip():
-                ids[int(num)] = doc["name"].rsplit("/", 1)[1]
-        token = d.get("nextPageToken")
-        if not token:
-            return ids
+    url = f"https://firestore.googleapis.com/v1/projects/{PROJECT}/databases/(default)/documents/settings/exlist?key={key}"
+    try:
+        req = urllib.request.Request(url, headers={"Referer": SITE})
+        items = json.loads(json.load(urllib.request.urlopen(req, timeout=30))["fields"]["json"]["stringValue"])
+    except Exception as e:
+        print(f"settings/exlist not read ({e}); using data/exercises.json")
+        items = json.loads((ROOT / "data" / "exercises.json").read_text(encoding="utf-8"))["list"]
+    return {int(x["number"]): x["id"] for x in items if str(x.get("number", "")).strip()}
 
 
 def parse(code):
